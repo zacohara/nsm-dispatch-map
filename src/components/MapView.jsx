@@ -4,6 +4,7 @@ import L from 'leaflet'
 import { MARKETS } from '../../shared/markets.js'
 import { routeStops, routeTotals } from '../lib/recommender'
 import { fmtRange, fmtTime, initials, jobUrl, typeLabel } from '../lib/utils'
+import { MAPBOX_TOKEN } from '../lib/mapbox'
 import RepAvatar from './RepAvatar'
 
 // Default frame: Chicago through Milwaukee, where most of the work is.
@@ -11,7 +12,6 @@ const HOME_FRAME = [[41.6, -88.4], [43.2, -87.5]]
 const NEUTRAL = '#6d675d'
 
 // Same Mapbox key as the address search. Plain OpenStreetMap if it's ever missing.
-const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
 const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
 const TILES = MAPBOX_TOKEN
   ? {
@@ -155,7 +155,7 @@ export default function MapView({ reps, allReps, dayTasks, day, market, layers, 
         </div>
       )}
 
-      <MapContainer bounds={frame} className="h-full w-full">
+      <MapContainer bounds={frame} zoomSnap={0.5} className="h-full w-full">
         <TileLayer {...TILES} />
         <KeepSized />
         <Camera {...camera} />

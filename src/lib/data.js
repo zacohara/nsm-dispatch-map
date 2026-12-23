@@ -91,4 +91,3 @@ async function post(path, body) {
 
 export const triggerSync = () => post('/api/sync-jobtread')
 export const updateReps = (updates) => post('/api/update-reps', { updates })
-export const suggestSlots = (search) => post('/api/suggest-slots', search)

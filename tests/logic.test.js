@@ -188,3 +188,16 @@ test('visits with no end time are an hour, not eight', () => {
   assert.equal(row.duration_hrs, 1)
   assert.equal(findNewReps([jt('1', { name: 'close', taskType: { name: '3 Close The Deal!' } })], []).length, 0)
 })
+
+test('real drive times are used when Mapbox answers, estimates when it does not', async () => {
+  const { buildDrive } = await import('../shared/drive.js')
+  const real = globalThis.fetch
+  const a = { lat: 42.1, lng: -87.7 }
+  const b = { lat: 42.0, lng: -87.9 }
+  try {
+    globalThis.fetch = async () => Response.json({ code: 'Ok', durations: [[0, 600], [600, 0]], distances: [[0, 16093.44], [16093.44, 0]] })
+    assert.deepEqual((await buildDrive(a, [[b]], 'key'))(b, a), { miles: 10, minutes: 10, live: true })
+    globalThis.fetch = async () => new Response('', { status: 403 })
+    assert.equal((await buildDrive(a, [[b]], 'key'))(b, a).live, false)
+  } finally { globalThis.fetch = real }
+})

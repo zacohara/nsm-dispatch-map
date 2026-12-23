@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { suggestSlots } from '../lib/data'
+import { searchOpenings } from '../lib/search'
 import { suggestAddresses } from '../lib/mapbox'
 import { fmtLongDate, fmtShortDate, sortReps } from '../lib/utils'
 import RepAvatar from './RepAvatar'
@@ -93,7 +93,7 @@ function Slot({ slot, rep, best, selected, onSelect, onHover, children }) {
   )
 }
 
-export default function LeadPanel({ reps, result, onResult, selected, onSelect, onHover, onClose, onFlash }) {
+export default function LeadPanel({ reps, tasks, result, onResult, selected, onSelect, onHover, onClose, onFlash }) {
   const [text, setText] = useState(result?.address || '')
   const [place, setPlace] = useState(result ? { address: result.address, lat: result.lat, lng: result.lng } : null)
   const [customer, setCustomer] = useState('')
@@ -114,9 +114,7 @@ export default function LeadPanel({ reps, result, onResult, selected, onSelect, 
     const mine = ++run.current
     setSearching(true); setError(null); setAll(false); onSelect(null); onHover(null)
     try {
-      const r = await suggestSlots({
-        address, lat: s.place?.lat, lng: s.place?.lng, duration_hrs: s.hours, rep_ids: s.onlyReps, per_rep: s.onlyReps.length > 0,
-      })
+      const r = await searchOpenings({ place: s.place, text: address, hours: s.hours, repIds: s.onlyReps, reps, tasks })
       if (mine === run.current) onResult(r)
     } catch (e) {
       if (mine === run.current) { setError(e.message); onResult(null) }

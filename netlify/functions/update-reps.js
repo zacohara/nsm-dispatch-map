@@ -1,6 +1,5 @@
-// POST /api/update-reps { updates: [{ id, active?, priority_tier?, home_town?, market? }] }
+// POST /api/update-reps { updates: [{ id, active?, priority_tier?, home_town?, home_lat?, home_lng?, market? }] }
 import { json, serviceClient } from '../lib/http.js'
-import { geocode } from '../lib/geocode.js'
 import { MARKETS } from '../../shared/markets.js'
 
 const MARKET_LABELS = Object.values(MARKETS).map(m => m.label)
@@ -12,7 +11,6 @@ export default async (req) => {
   const updates = Array.isArray(body?.updates) ? body.updates : []
   if (!updates.length || updates.length > 60) return json({ error: 'Nothing to update' }, 400)
 
-  const token = process.env.VITE_MAPBOX_TOKEN || process.env.MAPBOX_TOKEN
   const ready = []
   for (const u of updates) {
     if (typeof u?.id !== 'string') return json({ error: 'Bad request' }, 400)
@@ -30,9 +28,10 @@ export default async (req) => {
       const town = String(u.home_town || '').trim().slice(0, 80)
       if (!town) Object.assign(patch, { home_town: null, home_lat: null, home_lng: null })
       else {
-        const hit = await geocode(town, token)
-        if (!hit) return json({ error: `Couldn't find "${town}". Try "Town, ST".` }, 400)
-        Object.assign(patch, { home_town: town, home_lat: hit.lat, home_lng: hit.lng })
+        const { home_lat, home_lng } = u
+        const inUS = home_lat > 18 && home_lat < 72 && home_lng > -180 && home_lng < -60
+        if (!inUS) return json({ error: `Couldn't place "${town}" on the map` }, 400)
+        Object.assign(patch, { home_town: town, home_lat, home_lng })
       }
     }
     if (Object.keys(patch).length) ready.push([u.id, patch])

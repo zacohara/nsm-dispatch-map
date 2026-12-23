@@ -10,7 +10,7 @@ Shows where every rep is over the next 14 days, flags appointments that will go 
 |---|---|
 | Calendar copy, every 15 minutes | `netlify/functions/sync-scheduled.js` |
 | Refresh button (same sync, on demand) | `netlify/functions/sync-jobtread.js` |
-| Best openings for a lead | `netlify/functions/suggest-slots.js`, logic in `shared/fit.js` |
+| Best openings for a lead | `src/lib/search.js`, logic in `shared/fit.js` |
 | Rep on/off, home town, priority | `netlify/functions/update-reps.js` |
 | "To check" list | `shared/alerts.js` |
 | Sorting entries into visit / hold / call / crew | `shared/classify.js` |

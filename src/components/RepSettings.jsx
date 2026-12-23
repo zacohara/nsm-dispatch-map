@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { MARKETS } from '../../shared/markets.js'
 import { updateReps } from '../lib/data'
+import { findPlace } from '../lib/mapbox'
 import { sortReps } from '../lib/utils'
 import RepAvatar from './RepAvatar'
 
@@ -28,7 +29,14 @@ export default function RepSettings({ reps, onClose, onSaved, onFlash }) {
   const save = async () => {
     setSaving(true)
     try {
-      await updateReps(updates)
+      const located = await Promise.all(updates.map(async (u) => {
+        const town = u.home_town?.trim()
+        if (!town) return u
+        const hit = await findPlace(town)
+        if (!hit) throw new Error(`Couldn't find "${town}". Try "Town, ST".`)
+        return { ...u, home_lat: hit.lat, home_lng: hit.lng }
+      }))
+      await updateReps(located)
       await onSaved()
       onFlash(`Saved ${updates.length} rep${updates.length === 1 ? '' : 's'}`, 'success')
       onClose()

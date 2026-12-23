@@ -1,5 +1,5 @@
 // Real driving distances from Mapbox, with a distance-based estimate as backup.
-import { estimateDrive } from '../../shared/geo.js'
+import { estimateDrive } from './geo.js'
 
 const MAX_POINTS = 25 // Mapbox Matrix limit per request
 const key = (p) => `${p.lat.toFixed(4)},${p.lng.toFixed(4)}`

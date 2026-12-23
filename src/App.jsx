@@ -218,7 +218,7 @@ export default function App() {
         {panel && (
           <aside className="absolute lg:static inset-x-0 bottom-0 h-[78%] sm:inset-x-auto sm:right-0 sm:inset-y-0 sm:h-auto z-[1500] lg:z-auto sm:w-[360px] flex-shrink-0 border-t sm:border-t-0 sm:border-l border-mortar-700 bg-mortar-900 shadow-2xl lg:shadow-none">
             {panel === 'lead'
-              ? <LeadPanel reps={activeReps} result={lead} onResult={setLead} selected={slot} onSelect={chooseSlot} onHover={setHoverSlot} onClose={closeLead} onFlash={flash} />
+              ? <LeadPanel reps={activeReps} tasks={tasks} result={lead} onResult={setLead} selected={slot} onSelect={chooseSlot} onHover={setHoverSlot} onClose={closeLead} onFlash={flash} />
               : <AttentionPanel alerts={alerts} reps={allReps} onOpen={openAlert} onClose={() => setPanel(null)} />}
           </aside>
         )}
