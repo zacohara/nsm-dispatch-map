@@ -1,389 +1,243 @@
-import { useState, useEffect, useCallback, useMemo } from 'react'
-import { useDispatchData, triggerSync, reassignTask } from './lib/data'
-import { todayISO, fmtDate, addDays, DISPATCH_WINDOW_DAYS, MARKETS, taskRowInMarket, repInMarket } from './lib/utils'
-import { supabase } from './lib/supabase'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { coversDay, todayISO } from '../shared/dates.js'
+import { MARKETS, marketKeyFromLabel, marketOf } from '../shared/markets.js'
+import { isOnTask } from '../shared/reps.js'
+import { findAlerts } from '../shared/alerts.js'
+import { triggerSync, useDispatchData } from './lib/data'
+import { fmtLongDate, timeAgo } from './lib/utils'
+import AttentionPanel from './components/AttentionPanel'
 import DayStrip from './components/DayStrip'
-import LeftPanel from './components/LeftPanel'
-import MapView from './components/MapView'
-import HealthPanel from './components/HealthPanel'
-import FitPanel from './components/FitPanel'
-import FilterBar from './components/FilterBar'
-import MarketTabs from './components/MarketTabs'
 import IntroSplash from './components/IntroSplash'
-import TierAdminModal from './components/TierAdminModal'
-import GanttStrip from './components/GanttStrip'
+import LeadPanel from './components/LeadPanel'
+import MapView from './components/MapView'
+import MarketTabs from './components/MarketTabs'
+import RepList from './components/RepList'
+import RepSettings from './components/RepSettings'
+import SwapIdeas from './components/SwapIdeas'
+import Timeline from './components/Timeline'
 
-// localStorage key for remembering the user's last-picked market lens.
-const MARKET_KEY = 'nsm-dispatch-market'
+const remember = (key, value) => { try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* private mode */ } }
+const recall = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback } catch { return fallback } }
+
+// Re-renders every half minute, so "today" rolls over on a tab left open
+// overnight and "updated 4 min ago" stays true.
+function useClock() {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30000)
+    return () => clearInterval(t)
+  }, [])
+  return now
+}
 
 export default function App() {
-  const [date, setDate] = useState(todayISO())
-  const [selectedCrewId, setSelectedCrewId] = useState(null)
-  const [selectedTaskId, setSelectedTaskId] = useState(null)
+  const now = useClock()
+  const today = todayISO(new Date(now))
+  const [pickedDate, setPickedDate] = useState(null)
+  const date = pickedDate && pickedDate >= today ? pickedDate : today
+
+  const { reps: allReps, tasks, sync, loading, error, reload } = useDispatchData(today)
+  const [market, setMarket] = useState(() => { const m = recall('nsm-dispatch-view-market', 'all'); return m === 'all' || MARKETS[m] ? m : 'all' })
+  const [layers, setLayers] = useState(() => recall('nsm-dispatch-layers', { calls: false, crew: false }))
+  const [repId, setRepId] = useState(null)
+  const [taskId, setTaskId] = useState(null)
+  const [panel, setPanel] = useState(null) // 'lead' | 'alerts' | null
+  const [lead, setLead] = useState(null)
+  const [slot, setSlot] = useState(null)
+  const [hoverSlot, setHoverSlot] = useState(null)
+  const [showReps, setShowReps] = useState(false)
+  const [showTimeline, setShowTimeline] = useState(false)
+  const [drawer, setDrawer] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [toast, setToast] = useState(null)
-  const [taskCountsByDate, setTaskCountsByDate] = useState({})
-  const [fitResult, setFitResult] = useState(null)
-  const [previewSuggestion, setPreviewSuggestion] = useState(null)
-  const [stripTick, setStripTick] = useState(0)
-  const [tierAdminOpen, setTierAdminOpen] = useState(false)
-  // Mobile sidebar drawer — no effect on desktop (md:+ always shows sidebar).
-  const [sidebarOpen, setSidebarOpen] = useState(false)
-  // Filter state — empty set means "show all". Adding a category to the set
-  // makes that the active filter (additive — can pick multiple).
-  const [activeCategories, setActiveCategories] = useState(() => new Set())
+  const toastTimer = useRef(null)
 
-  // Market lens — which geographic scope to show. Defaults to 'all' which in
-  // v0.18d+ means "Chicago + Milwaukee focus" (outlier markets still render,
-  // they just don't drive default bounds). Persisted in localStorage so each
-  // user lands on their preferred lens every session.
-  const [market, setMarket] = useState(() => {
-    try {
-      const stored = localStorage.getItem(MARKET_KEY)
-      if (stored && MARKETS[stored]) return stored
-    } catch {}
-    return 'all'
-  })
-
-  const handleMarketChange = useCallback((next) => {
-    if (!MARKETS[next]) return
-    setMarket(next)
-    try { localStorage.setItem(MARKET_KEY, next) } catch {}
-    // Switching markets should clear stale selections — the selected rep/task
-    // may not be in the new lens and would look broken.
-    setSelectedCrewId(null)
-    setSelectedTaskId(null)
+  const flash = useCallback((msg, type = 'info') => {
+    clearTimeout(toastTimer.current)
+    setToast({ msg, type })
+    toastTimer.current = setTimeout(() => setToast(null), type === 'error' ? 6000 : 3000)
   }, [])
 
-  const { crews, tasks, syncInfo, loading, error, reload } = useDispatchData(date)
+  // ── What's on screen ────────────────────────────────────
+  const activeReps = useMemo(() => allReps.filter(r => r.active !== false), [allReps])
+  const inactiveReps = useMemo(() => allReps.filter(r => r.active === false), [allReps])
+  const repMarket = useCallback((r) => marketOf(r.home_lat, r.home_lng) || marketKeyFromLabel(r.market), [])
 
-  // Apply the market lens FIRST, then category filter on top. Market filters
-  // on lat/lng; category filters on task_category. Order matters for counts:
-  // the category chips should only count in-market tasks, not across all.
   const marketTasks = useMemo(() => {
     if (market === 'all') return tasks
-    return tasks.filter(t => taskRowInMarket(market, t, crews))
-  }, [tasks, crews, market])
+    const home = new Map(allReps.map(r => [r.id, repMarket(r)]))
+    return tasks.filter(t => (marketOf(t.lat, t.lng) || home.get(t.crew_id) || market) === market)
+  }, [tasks, allReps, market, repMarket])
 
-  // Reps visible under the current market lens. A rep shows up if either
-  // their home base is in that market OR at least one of today's tasks is.
-  // This keeps Luke on the Milwaukee tab when he's got Milwaukee stops that
-  // day even though his home is in Prospect Heights.
-  const marketCrews = useMemo(() => {
-    if (market === 'all') return crews
-    return crews.filter(c => repInMarket(market, c, tasks))
-  }, [crews, tasks, market])
+  const dayTasks = useMemo(() => marketTasks.filter(t => coversDay(t, date)), [marketTasks, date])
+  const allDayTasks = useMemo(() => tasks.filter(t => coversDay(t, date)), [tasks, date])
+  const reps = useMemo(() => activeReps.filter(r => market === 'all' || repMarket(r) === market
+    || dayTasks.some(t => t.kind === 'visit' && isOnTask(t, r.id))), [activeReps, market, dayTasks, repMarket])
 
-  // Apply the category filter. Empty set → all market-filtered tasks visible.
-  const filteredTasks = useMemo(() => {
-    if (activeCategories.size === 0) return marketTasks
-    return marketTasks.filter(t => activeCategories.has(t.task_category || 'Uncategorized'))
-  }, [marketTasks, activeCategories])
-
-  const toggleCategory = useCallback((cat) => {
-    setActiveCategories(prev => {
-      const next = new Set(prev)
-      if (next.has(cat)) next.delete(cat)
-      else next.add(cat)
-      return next
-    })
-    // Clear selection — selected items may be filtered out
-    setSelectedTaskId(null)
-  }, [])
-
-  const resetCategories = useCallback(() => {
-    setActiveCategories(new Set())
-  }, [])
-
-  // Wrap setDate to clear rep/task selections when switching days
-  const handleDateChange = useCallback((next) => {
-    if (next !== date) {
-      setSelectedCrewId(null)
-      setSelectedTaskId(null)
+  const alerts = useMemo(() => findAlerts({ tasks: marketTasks, reps: activeReps, today }), [marketTasks, activeReps, today])
+  const { visitCounts, alertCounts, marketCounts } = useMemo(() => {
+    const count = (list, key) => list.reduce((acc, x) => { const k = key(x); if (k) acc[k] = (acc[k] || 0) + 1; return acc }, {})
+    return {
+      visitCounts: count(marketTasks.filter(t => t.kind === 'visit'), t => t.scheduled_date),
+      alertCounts: count(alerts, a => a.day),
+      marketCounts: count(tasks.filter(t => t.kind === 'visit'), t => marketOf(t.lat, t.lng)),
     }
-    setDate(next)
-  }, [date])
+  }, [marketTasks, tasks, alerts])
+  const kinds = (k) => dayTasks.filter(t => t.kind === k).length
 
-  // Preload task counts for the 14-day strip — refreshes on sync AND on any task mutation
-  // Preload task counts for the strip — refreshes on sync AND on any task mutation.
-  // Pulls exactly the window DayStrip renders: [today, today + N − 1] inclusive.
-  // Excludes blockers so the per-day counts match what Cortney sees as pins on
-  // the map — a rep's "WFH" doesn't count as a dispatched task.
-  useEffect(() => {
-    const start = todayISO()
-    const end = addDays(start, DISPATCH_WINDOW_DAYS - 1)
-    supabase
-      .from('dispatch_tasks')
-      .select('scheduled_date')
-      .gte('scheduled_date', start)
-      .lte('scheduled_date', end)
-      .eq('is_blocker', false)
-      .then(({ data }) => {
-        if (!data) return
-        const counts = {}
-        data.forEach(r => { counts[r.scheduled_date] = (counts[r.scheduled_date] || 0) + 1 })
-        setTaskCountsByDate(counts)
-      })
-  }, [syncInfo?.started_at, stripTick])
+  // ── Actions ─────────────────────────────────────────────
+  const goTo = (d) => { setPickedDate(d); setTaskId(null) }
+  const changeMarket = (m) => { setMarket(m); remember('nsm-dispatch-view-market', m); setRepId(null); setTaskId(null) }
+  const toggleLayer = (k) => setLayers(l => { const next = { ...l, [k]: !l[k] }; remember('nsm-dispatch-layers', next); return next })
+  const selectRep = (id) => { setRepId(id); setTaskId(null) }
 
-  // Keep DayStrip counts fresh on ANY remote task mutation (not just our own
-  // sync / reassignment). Without this, a reassign in another tab or a
-  // scheduled sync hitting while the tab is open leaves the strip counts stale
-  // until the next manual sync click.
-  useEffect(() => {
-    const ch = supabase
-      .channel('dispatch-strip-counts')
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'dispatch_tasks' }, () => {
-        setStripTick(t => t + 1)
-      })
-      .subscribe()
-    return () => { supabase.removeChannel(ch) }
-  }, [])
-
-  // Global ESC — clears preview → fit pin → selected task → selected rep
-  useEffect(() => {
-    const onKey = (e) => {
-      if (e.key !== 'Escape') return
-      const tag = e.target?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return
-      if (previewSuggestion) { setPreviewSuggestion(null); return }
-      if (fitResult) { setFitResult(null); return }
-      if (selectedTaskId) { setSelectedTaskId(null); return }
-      if (selectedCrewId) { setSelectedCrewId(null); return }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [previewSuggestion, fitResult, selectedTaskId, selectedCrewId])
-
-  const flash = (msg, type = 'info') => {
-    setToast({ msg, type })
-    setTimeout(() => setToast(null), 3200)
+  const closeLead = useCallback(() => { setPanel(null); setLead(null); setSlot(null); setHoverSlot(null) }, [])
+  const openLead = useCallback(() => { setPanel('lead'); setDrawer(false); setRepId(null); setTaskId(null) }, [])
+  const chooseSlot = (s) => { setSlot(s); setHoverSlot(null); if (s) goTo(s.day) }
+  const openAlert = (a) => {
+    if (a.task.crew_id) setRepId(a.task.crew_id)
+    setPickedDate(a.day)
+    setTaskId(a.task.id)
+    if (window.innerWidth < 1024) setPanel(null)
   }
 
-  const handleSync = async () => {
+  const refresh = async () => {
     setSyncing(true)
     try {
       const r = await triggerSync()
-      if (r.rows_touched > 0) {
-        flash(`Synced ${r.rows_touched} task${r.rows_touched === 1 ? '' : 's'}`, 'success')
-      } else {
-        flash('Already up to date', 'info')
-      }
       await reload()
-      setStripTick(t => t + 1)
+      const moved = (r.changed || 0) + (r.removed || 0)
+      const added = r.new_reps?.length ? ` Added ${r.new_reps.join(', ')}.` : ''
+      flash((moved ? `${moved} change${moved === 1 ? '' : 's'} from JobTread.` : 'Already up to date.') + added, 'success')
     } catch (e) {
-      flash(`Sync error: ${e.message}`, 'error')
+      flash(`Couldn't refresh: ${e.message}`, 'error')
     } finally {
       setSyncing(false)
     }
   }
 
-  const handleReassign = async (taskId, newCrewId, reason = 'manual') => {
-    try {
-      await reassignTask(taskId, newCrewId, reason)
-      await reload()
-      setStripTick(t => t + 1)
-    } catch (e) {
-      flash(`Reassign failed: ${e.message}`, 'error')
-      throw e
+  // "/" opens the lead search. Esc backs out one step at a time.
+  useEffect(() => {
+    const onKey = (e) => {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName)
+      if (e.key === '/' && !typing && !showReps) { e.preventDefault(); openLead() }
+      if (e.key !== 'Escape' || showReps) return
+      if (slot) setSlot(null)
+      else if (panel === 'lead') closeLead()
+      else if (panel) setPanel(null)
+      else if (taskId) setTaskId(null)
+      else setRepId(null)
     }
-  }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [slot, panel, taskId, showReps, openLead, closeLead])
+
+  const ageMin = sync.last ? (now - Date.parse(sync.last)) / 60000 : Infinity
+  const behind = !loading && (ageMin > 45 || sync.failing)
+  const noVisits = !loading && !error && !kinds('visit') && !lead
 
   return (
-    <div className="h-screen flex flex-col bg-mortar-950">
+    <div className="h-[100dvh] flex flex-col bg-mortar-950 overflow-hidden">
       <IntroSplash />
-      {/* Header */}
-      <header className="px-3 sm:px-5 py-2 sm:py-3 brick-texture flex items-center justify-between border-b border-mortar-800 relative gap-2">
-        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            className="md:hidden w-9 h-9 grid place-items-center rounded border border-mortar-800 text-ns-400 hover:border-ns-600 flex-shrink-0"
-            title="Open rep list"
-          >
-            <svg viewBox="0 0 24 24" className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M3 6h18M3 12h18M3 18h18" />
-            </svg>
-          </button>
-          <img src="/ns-mark.png" alt="" className="w-9 h-9 sm:w-11 sm:h-11 object-contain drop-shadow-lg flex-shrink-0" />
-          <div className="flex flex-col leading-none min-w-0">
-            <div className="font-display text-cream text-[18px] sm:text-[24px] tracking-tight whitespace-nowrap">
-              <span className="hidden sm:inline">North Shore </span>
-              <span className="text-ns-400">Dispatch</span>
-            </div>
-            <div className="mt-1 since-stamp hidden sm:flex">
-              <span className="bar" /> Since 1978 <span className="bar" />
-            </div>
-          </div>
-        </div>
-        <div className="flex items-center gap-2 sm:gap-5 flex-shrink-0">
-          <MarketTabs market={market} onChange={handleMarketChange} tasks={tasks} />
-          <button
-            type="button"
-            onClick={() => setTierAdminOpen(true)}
-            title="Rep priority tiers"
-            className="w-8 h-8 grid place-items-center rounded border border-mortar-800 text-mortar-500 hover:text-ns-400 hover:border-ns-600 transition flex-shrink-0"
-          >
-            <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </button>
-          <div className="text-right hidden md:block">
-            <div className="text-[9px] uppercase tracking-[0.25em] text-mortar-500 font-display">Today</div>
-            <div className="text-sm font-semibold text-mortar-300">
-              {loading ? 'Loading…' : (() => {
-                // Show real tasks (actual dispatch work). Blockers get mentioned
-                // as a secondary chip so Cortney knows Luke/Jace are off without
-                // it inflating the "task count" that's supposed to correlate 1:1
-                // with pins on the map.
-                const realTasks = marketTasks.filter(t => !t.is_blocker)
-                const realFiltered = filteredTasks.filter(t => !t.is_blocker)
-                const blockerCount = marketTasks.length - realTasks.length
-                const main = activeCategories.size > 0
-                  ? `${fmtDate(date, 'long')} · ${realFiltered.length} of ${realTasks.length} task${realTasks.length === 1 ? '' : 's'}`
-                  : `${fmtDate(date, 'long')} · ${realTasks.length} task${realTasks.length === 1 ? '' : 's'}`
-                return blockerCount > 0
-                  ? <>{main} <span className="text-amber-400/80">· {blockerCount} off</span></>
-                  : main
-              })()}
-            </div>
-          </div>
-        </div>
+
+      <header className="brick-texture border-b border-mortar-800 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <button type="button" onClick={() => setDrawer(true)} className="icon-btn md:hidden" aria-label="Show reps">☰</button>
+        <img src="/ns-mark.png" alt="" className="w-9 h-9 object-contain" />
+        <h1 className="font-display text-cream text-xl whitespace-nowrap hidden sm:block"><span className="hidden lg:inline">North Shore </span><span className="text-ns-400">Dispatch</span></h1>
+        <button type="button" onClick={openLead} className="btn-primary !px-3" title="Shortcut: /">
+          + Book a lead
+        </button>
+        <div className="flex-1" />
+        <button type="button" onClick={() => setPanel(p => (p === 'alerts' ? null : 'alerts'))} aria-pressed={panel === 'alerts'}
+          className={`btn ${alerts.length ? 'border-amber-500/60 text-amber-300' : ''}`}>
+          {alerts.length ? `${alerts.length} to check` : 'All clear'}
+        </button>
+        <div className="hidden md:block"><MarketTabs market={market} onChange={changeMarket} counts={marketCounts} /></div>
+        <button type="button" onClick={() => setShowReps(true)} className="btn hidden sm:block">Reps</button>
+        <button type="button" onClick={refresh} disabled={syncing} className={`btn hidden md:block ${behind ? 'border-amber-500/60 text-amber-300' : ''}`}
+          title={sync.failing ? `Last try failed: ${sync.failing}` : 'Pull the latest from JobTread'}>
+          {syncing ? 'Refreshing…' : <>Refresh<span className="hidden lg:inline font-normal text-mortar-500"> · {timeAgo(sync.last, now)}</span></>}
+        </button>
       </header>
-      <div className="brand-seam" />
+      <div className="md:hidden px-3 py-1.5 bg-mortar-900 border-b border-mortar-800 flex gap-2 overflow-x-auto">
+        <MarketTabs market={market} onChange={changeMarket} counts={marketCounts} />
+        <button type="button" onClick={() => setShowReps(true)} className="btn sm:hidden">Reps</button>
+        <button type="button" onClick={refresh} disabled={syncing} className={`btn ml-auto ${behind ? 'border-amber-500/60 text-amber-300' : ''}`}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
+      </div>
 
-      {/* Day strip */}
-      <DayStrip date={date} onChange={handleDateChange} taskCountsByDate={taskCountsByDate} />
+      {(error || behind) && (
+        <div role="alert" className="px-3 py-1.5 text-xs bg-amber-500/15 text-amber-200 border-b border-amber-500/40">
+          {error ? `Couldn't load the calendar: ${error}` : `This calendar may be out of date. Last update from JobTread: ${timeAgo(sync.last, now)}.`}
+          {sync.failing && !error && ` JobTread said: ${sync.failing}`}
+        </div>
+      )}
 
-      {/* Category filter chips — only appears if today has tasks with categories */}
-      <FilterBar
-        tasks={marketTasks}
-        activeCategories={activeCategories}
-        onToggle={toggleCategory}
-        onReset={resetCategories}
-      />
+      <DayStrip today={today} date={date} onChange={goTo} visitCounts={visitCounts} alertCounts={alertCounts} />
 
-      {/* Main grid */}
-      <div className="flex-1 flex overflow-hidden relative">
-        {/* Mobile backdrop */}
-        {sidebarOpen && (
-          <div
-            className="md:hidden fixed inset-0 bg-black/60 z-[900]"
-            onClick={() => setSidebarOpen(false)}
-          />
-        )}
-
-        <aside
-          className={[
-            'border-r border-mortar-800 bg-mortar-950 flex-shrink-0',
-            // Desktop: static 320px column (unchanged)
-            'md:w-[320px] md:static md:translate-x-0 md:shadow-none',
-            // Mobile: slide-out drawer
-            'fixed inset-y-0 left-0 w-[280px] z-[1000] transition-transform shadow-2xl',
-            sidebarOpen ? 'translate-x-0' : '-translate-x-full',
-          ].join(' ')}
-        >
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(false)}
-            className="md:hidden absolute top-2 right-2 text-mortar-500 hover:text-mortar-300 text-xl w-7 h-7 grid place-items-center rounded hover:bg-mortar-800 z-10"
-          >✕</button>
-          <LeftPanel
-            crews={marketCrews}
-            tasks={filteredTasks}
-            selectedCrewId={selectedCrewId}
-            onSelectCrew={(id) => { setSelectedCrewId(id); setSidebarOpen(false) }}
-            selectedTaskId={selectedTaskId}
-            onSelectTask={(id) => { setSelectedTaskId(id); setSidebarOpen(false) }}
-            fitResult={fitResult}
-            onExitFitMode={() => { setFitResult(null); setPreviewSuggestion(null) }}
-            onApplySwap={handleReassign}
-            onFlash={flash}
-          />
-        </aside>
-        <main className="flex-1 relative">
-          <MapView
-            crews={marketCrews}
-            tasks={filteredTasks}
-            selectedCrewId={selectedCrewId}
-            selectedTaskId={selectedTaskId}
-            onSelectTask={setSelectedTaskId}
-            fitResult={fitResult}
-            market={market}
-            previewSuggestion={previewSuggestion}
-          />
-          {error && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 px-3 py-2 bg-red-900/80 text-red-100 text-xs rounded border border-red-700 z-[600]">
-              {error}
+      <div className="flex-1 flex min-h-0 relative">
+        {drawer && <div className="md:hidden fixed inset-0 bg-black/60 z-[1900]" onClick={() => setDrawer(false)} />}
+        <aside aria-label="Reps" className={`fixed md:static inset-y-0 left-0 z-[2000] md:z-auto w-[300px] flex-shrink-0 flex flex-col border-r border-mortar-800 bg-mortar-950 transition-transform md:translate-x-0 ${drawer ? 'translate-x-0' : '-translate-x-full'}`}>
+          <div className="px-3 py-2 border-b border-mortar-800 flex items-center justify-between">
+            <div>
+              <div className="text-sm font-bold text-cream">{fmtLongDate(date)}</div>
+              <div className="text-xs text-mortar-300">{loading ? 'Loading…' : `${kinds('visit')} visit${kinds('visit') === 1 ? '' : 's'}`}</div>
             </div>
-          )}
-          {!loading && marketTasks.length === 0 && (
-            <div className="absolute inset-0 grid place-items-center pointer-events-none">
-              <div className="text-center text-mortar-500 text-sm">
-                <div className="text-3xl mb-2 opacity-50">🗺️</div>
-                <div>
-                  {market === 'all'
-                    ? 'No tasks scheduled for this day.'
-                    : `No tasks in ${MARKETS[market].label} for this day.`}
-                </div>
-                <div className="text-[11px] mt-1">
-                  {market !== 'all'
-                    ? <>Switch to <strong>All</strong> above to see other markets, or hit <strong>⟳ Sync JT</strong>.</>
-                    : <>Hit <strong>⟳ Sync JT</strong> below to pull from JobTread.</>}
-                </div>
-              </div>
+            <button type="button" onClick={() => setDrawer(false)} className="icon-btn md:hidden" aria-label="Close">✕</button>
+          </div>
+          <div className="flex-1 min-h-0">
+            <RepList
+              reps={reps} inactiveReps={inactiveReps} dayTasks={dayTasks} day={date} alerts={alerts}
+              selectedRepId={repId} onSelectRep={selectRep}
+              selectedTaskId={taskId} onSelectTask={(id) => { setTaskId(id); setDrawer(false) }}
+              footer={<SwapIdeas reps={activeReps} dayTasks={allDayTasks} day={date} />}
+            />
+          </div>
+        </aside>
+
+        <main className="flex-1 relative min-w-0">
+          <MapView
+            reps={reps} allReps={allReps} dayTasks={dayTasks} day={date} market={market} layers={layers}
+            selectedRepId={repId} selectedTaskId={taskId} onSelectTask={setTaskId}
+            lead={lead} slots={lead?.suggestions} slot={hoverSlot || slot}
+          />
+          <div className="absolute bottom-6 left-3 z-[500] flex flex-wrap gap-1.5">
+            {[['calls', 'call', 'Follow-ups'], ['crew', 'crew', 'Crew jobs']].map(([key, kind, label]) => kinds(kind) > 0 && (
+              <button key={key} type="button" aria-pressed={layers[key]} onClick={() => toggleLayer(key)}
+                className={`px-3 py-1.5 rounded-full border text-xs font-semibold shadow-lg ${layers[key] ? 'bg-ns-500 border-ns-300 text-white' : 'bg-mortar-900/95 border-mortar-700 text-mortar-300 hover:border-mortar-500'}`}>
+                {layers[key] ? 'Hide' : 'Show'} {label.toLowerCase()} ({kinds(kind)})
+              </button>
+            ))}
+          </div>
+          {noVisits && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] rounded-lg bg-mortar-900/95 border border-mortar-700 px-4 py-2 text-sm text-mortar-300 pointer-events-none whitespace-nowrap">
+              No visits booked{market === 'all' ? '' : ` in ${MARKETS[market].label}`} this day
             </div>
           )}
         </main>
+
+        {panel && (
+          <aside className="absolute lg:static inset-x-0 bottom-0 h-[78%] sm:inset-x-auto sm:right-0 sm:inset-y-0 sm:h-auto z-[1500] lg:z-auto sm:w-[360px] flex-shrink-0 border-t sm:border-t-0 sm:border-l border-mortar-700 bg-mortar-900 shadow-2xl lg:shadow-none">
+            {panel === 'lead'
+              ? <LeadPanel reps={activeReps} result={lead} onResult={setLead} selected={slot} onSelect={chooseSlot} onHover={setHoverSlot} onClose={closeLead} onFlash={flash} />
+              : <AttentionPanel alerts={alerts} reps={allReps} onOpen={openAlert} onClose={() => setPanel(null)} />}
+          </aside>
+        )}
       </div>
 
-      <GanttStrip
-        crews={marketCrews}
-        tasks={filteredTasks}
-        date={date}
-        selectedCrewId={selectedCrewId}
-        onSelectCrew={setSelectedCrewId}
-        onSelectTask={setSelectedTaskId}
-        fitResult={fitResult}
-        previewSuggestion={previewSuggestion}
-      />
+      <div className="hidden sm:block">
+        <button type="button" aria-expanded={showTimeline} onClick={() => setShowTimeline(v => !v)}
+          className="w-full px-3 py-1.5 border-t border-mortar-800 bg-mortar-900 text-xs font-semibold text-mortar-300 hover:text-cream text-left">
+          {showTimeline ? '▾ Hide timeline' : '▸ Show timeline'}
+        </button>
+        {showTimeline && (
+          <Timeline reps={reps} dayTasks={dayTasks} day={date} selectedRepId={repId} onSelectRep={selectRep} onSelectTask={setTaskId} slots={lead?.suggestions || []} />
+        )}
+      </div>
 
-      <FitPanel
-        crews={crews}
-        onResult={setFitResult}
-        currentResult={fitResult}
-        onClear={() => { setFitResult(null); setPreviewSuggestion(null) }}
-        onFlash={flash}
-        onPreviewSuggestion={setPreviewSuggestion}
-        onSelectRep={setSelectedCrewId}
-      />
-      <HealthPanel
-        crews={marketCrews}
-        tasks={marketTasks}
-        syncInfo={syncInfo}
-        syncing={syncing}
-        onSync={handleSync}
-      />
-
-      {tierAdminOpen && (
-        <TierAdminModal
-          crews={crews}
-          onClose={() => setTierAdminOpen(false)}
-          onFlash={flash}
-          onSaved={reload}
-        />
-      )}
-
+      {showReps && <RepSettings reps={allReps} onClose={() => setShowReps(false)} onSaved={reload} onFlash={flash} />}
       {toast && (
-        <div className={[
-          'fixed bottom-24 left-1/2 -translate-x-1/2 px-4 py-2 rounded-lg text-sm text-white shadow-xl z-[3000]',
-          toast.type === 'success' ? 'bg-emerald-700' :
-          toast.type === 'error'   ? 'bg-red-700' :
-          'bg-ns-600 border border-ns-400',
-        ].join(' ')}>
-          {toast.msg}
-        </div>
+        <div role="status" className={`fixed bottom-16 left-1/2 -translate-x-1/2 z-[4500] px-4 py-2 rounded-lg text-sm text-white shadow-xl ${
+          toast.type === 'success' ? 'bg-emerald-700' : toast.type === 'error' ? 'bg-red-700' : 'bg-ns-600'}`}>{toast.msg}</div>
       )}
     </div>
   )

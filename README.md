@@ -1,25 +1,38 @@
-# NSM Dispatch
+# North Shore Dispatch
 
-Crew scheduling + map for North Shore Masonry — visualizes tomorrow's scheduled tasks across all 27 crews, flags drive-time inefficiencies, and lets Zac/Les reassign tasks between crews with one click. Writes overrides back to JobTread via PAVE API.
+Shows where every rep is over the next 14 days, flags appointments that will go wrong, and finds the best opening for a new lead. Live at nsm-dispatch.netlify.app.
 
-## Stack
-- **Frontend**: React + Vite + Tailwind + Leaflet
-- **Backend**: Netlify Functions (serverless)
-- **DB**: Supabase (`wkrtbjvbjebhbcjwurhb`, `dispatch_*` tables)
-- **Source of truth**: JobTread PAVE API
+**JobTread is the source of truth and this app only reads from it.** Bookings and changes are made in JobTread.
 
-## Pages
-Single-page app: date picker → map + task list → optimizer modal.
+## How it works
 
-## Sync cadence
-`sync-jobtread` runs every 15 min via scheduled function, pulling scheduled tasks for the next 14 days and upserting to `dispatch_tasks`.
+| Piece | Where |
+|---|---|
+| Calendar copy, every 15 minutes | `netlify/functions/sync-scheduled.js` |
+| Refresh button (same sync, on demand) | `netlify/functions/sync-jobtread.js` |
+| Best openings for a lead | `netlify/functions/suggest-slots.js`, logic in `shared/fit.js` |
+| Rep on/off, home town, priority | `netlify/functions/update-reps.js` |
+| "To check" list | `shared/alerts.js` |
+| Sorting entries into visit / hold / call / crew | `shared/classify.js` |
 
-## Dev
+Everything in `shared/` is used by both the browser and the server, so dates, markets and rules can't drift apart.
+
+### What counts as what
+
+- **Visit:** a rep drives there. Goes on the map and the rep's route, and takes up their time.
+- **Hold:** rep is unavailable ("NO SITE VISITS", "OFF ON FRIDAYS", any entry with no job attached). Takes up their time.
+- **Follow-up:** desk work such as "Close - Smith". Off the map by default, takes no time.
+- **Crew job:** production work. Off the map by default, takes no rep time.
+
+New sales reps are added on their own the first time they have a visit in JobTread.
+
+## Develop
+
 ```bash
-npm install
-cp .env.example .env  # fill in anon key
+npm install --legacy-peer-deps
+cp .env.example .env
 npm run dev
+npm test
 ```
 
-## Deploy
-Auto-deploys from `main` via Netlify. See `/mnt/skills/user/closers-club-deploy/SKILL.md`.
+Pushing to `main` deploys to Netlify. Run new files in `supabase/migrations/` first.
