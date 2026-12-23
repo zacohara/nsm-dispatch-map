@@ -10,6 +10,17 @@ import RepAvatar from './RepAvatar'
 const HOME_FRAME = [[41.6, -88.4], [43.2, -87.5]]
 const NEUTRAL = '#6d675d'
 
+// Same Mapbox key as the address search. Plain OpenStreetMap if it's ever missing.
+const MAPBOX_TOKEN = import.meta.env.VITE_MAPBOX_TOKEN
+const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
+const TILES = MAPBOX_TOKEN
+  ? {
+    url: `https://api.mapbox.com/styles/v1/mapbox/dark-v11/tiles/512/{z}/{x}/{y}@2x?access_token=${MAPBOX_TOKEN}`,
+    tileSize: 512, zoomOffset: -1, maxZoom: 20,
+    attribution: `&copy; <a href="https://www.mapbox.com/about/maps/">Mapbox</a> ${OSM_CREDIT} <a href="https://www.mapbox.com/map-feedback/">Improve this map</a>`,
+  }
+  : { url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', maxZoom: 19, attribution: OSM_CREDIT }
+
 const divIcon = (html, size, anchorY = size / 2) => L.divIcon({
   className: '', html, iconSize: [size, size], iconAnchor: [size / 2, anchorY], popupAnchor: [0, -anchorY + 4],
 })
@@ -145,10 +156,7 @@ export default function MapView({ reps, allReps, dayTasks, day, market, layers, 
       )}
 
       <MapContainer bounds={frame} className="h-full w-full">
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; CARTO'
-          url="https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png"
-        />
+        <TileLayer {...TILES} />
         <KeepSized />
         <Camera {...camera} />
 
