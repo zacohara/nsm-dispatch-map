@@ -3,6 +3,7 @@ import { MARKETS } from '../../shared/markets.js'
 import { updateReps } from '../lib/data'
 import { findPlace } from '../lib/mapbox'
 import { sortReps } from '../lib/utils'
+import Icon from './Icon'
 import RepAvatar from './RepAvatar'
 
 const TIERS = [[1, 'Preferred'], [2, 'Standard'], [3, 'Backup']]
@@ -53,12 +54,12 @@ export default function RepSettings({ reps, onClose, onSaved, onFlash }) {
       <div role="dialog" aria-modal="true" aria-label="Reps" onClick={e => e.stopPropagation()}
         className="bg-mortar-900 border border-mortar-700 rounded-xl shadow-2xl w-full max-w-2xl max-h-[88dvh] flex flex-col">
         <header className="panel-head">
-          <div>
-            <h2 className="panel-title">Reps</h2>
-            <p className="text-xs text-mortar-300">Turn off anyone who doesn't run appointments. Home town makes the best-fit search accurate.</p>
-          </div>
-          <button type="button" onClick={onClose} className="icon-btn" aria-label="Close">✕</button>
+          <h2 className="panel-title">Reps</h2>
+          <button type="button" onClick={onClose} className="icon-btn" aria-label="Close"><Icon name="close" /></button>
         </header>
+        <div className="hidden sm:flex items-center gap-x-3 px-3 pt-2.5 pb-1.5 pr-5 text-xs text-mortar-300">
+          <span className="flex-1">Runs appointments</span><span className="w-40">Home town</span><span className="w-[118px]">Market</span><span className="w-[104px]">Priority</span>
+        </div>
         <ul className="flex-1 overflow-y-auto divide-y divide-mortar-800 px-3">
           {sorted.map(r => {
             const d = draft[r.id] || shape(r)
@@ -74,10 +75,10 @@ export default function RepSettings({ reps, onClose, onSaved, onFlash }) {
                   onChange={e => set(r.id, { home_town: e.target.value })}
                   className={`field w-40 ${d.active && !d.home_town.trim() ? 'border-amber-500/60' : ''}`}
                 />
-                <select aria-label={`${r.name} market`} value={d.market} onChange={e => set(r.id, { market: e.target.value })} className="field">
+                <select aria-label={`${r.name} market`} value={d.market} onChange={e => set(r.id, { market: e.target.value })} className="field w-[118px]">
                   {Object.values(MARKETS).map(m => <option key={m.label}>{m.label}</option>)}
                 </select>
-                <select aria-label={`${r.name} priority`} value={d.priority_tier} onChange={e => set(r.id, { priority_tier: Number(e.target.value) })} className="field">
+                <select aria-label={`${r.name} priority`} value={d.priority_tier} onChange={e => set(r.id, { priority_tier: Number(e.target.value) })} className="field w-[104px]">
                   {TIERS.map(([v, label]) => <option key={v} value={v}>{label}</option>)}
                 </select>
               </li>
@@ -87,7 +88,7 @@ export default function RepSettings({ reps, onClose, onSaved, onFlash }) {
         <footer className="p-3 border-t border-mortar-800 flex justify-end gap-2">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
           <button type="button" className="btn-primary" disabled={!updates.length || saving} onClick={save}>
-            {saving ? 'Saving…' : 'Save'}
+            {saving ? 'Saving…' : 'Save reps'}
           </button>
         </footer>
       </div>

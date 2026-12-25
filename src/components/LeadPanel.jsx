@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { searchOpenings } from '../lib/search'
 import { suggestAddresses } from '../lib/mapbox'
 import { fmtLongDate, fmtShortDate, sortReps } from '../lib/utils'
+import Icon from './Icon'
 import RepAvatar from './RepAvatar'
 
 const WHEN = [['any', 'Any day'], ['today', 'Today'], ['next3', 'Next 3 days'], ['later', '4+ days out']]
@@ -39,7 +40,7 @@ function AddressField({ value, onType, onPick }) {
   return (
     <div className="relative">
       <input
-        id="lead-address" autoFocus autoComplete="off" spellCheck={false} value={value} placeholder="Start typing the address"
+        id="lead-address" autoFocus autoComplete="off" spellCheck={false} value={value}
         role="combobox" aria-expanded={show} aria-controls="lead-address-options" className="field w-full text-base"
         onChange={e => { onType(e.target.value); setOpen(true) }}
         onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -70,7 +71,7 @@ function AddressField({ value, onType, onPick }) {
 function Slot({ slot, rep, best, selected, onSelect, onHover, children }) {
   const tone = slot.added_miles < 5 ? 'text-emerald-300' : slot.added_miles < 20 ? 'text-amber-300' : 'text-red-300'
   return (
-    <li className={`rounded-lg border ${selected ? 'border-ns-400 bg-ns-900/60' : 'border-mortar-800 bg-mortar-950 hover:border-mortar-600'}`}
+    <li className={`rounded-lg -mx-2.5 ${selected ? 'bg-mortar-800' : 'hover:bg-mortar-800'}`}
       onMouseEnter={() => onHover(slot)} onMouseLeave={() => onHover(null)}>
       <button type="button" aria-expanded={selected} onClick={() => onSelect(selected ? null : slot)} className="w-full text-left p-2.5 flex gap-2.5">
         <RepAvatar rep={rep} size={36} />
@@ -150,7 +151,7 @@ export default function LeadPanel({ reps, tasks, result, onResult, selected, onS
         <h2 className="panel-title">Book a lead</h2>
         <div className="flex items-center gap-2">
           {(result || text) && <button type="button" className="link text-xs" onClick={reset}>New lead</button>}
-          <button type="button" onClick={onClose} className="icon-btn" aria-label="Close">✕</button>
+          <button type="button" onClick={onClose} className="icon-btn" aria-label="Close"><Icon name="close" /></button>
         </div>
       </header>
 
@@ -177,12 +178,12 @@ export default function LeadPanel({ reps, tasks, result, onResult, selected, onS
           </div>
           <details>
             <summary className="text-xs text-ns-300 cursor-pointer">
-              {onlyReps.length ? `Only ${onlyReps.length} rep${onlyReps.length === 1 ? '' : 's'} selected` : 'All reps. Limit to certain reps'}
+              {onlyReps.length ? `${onlyReps.length} rep${onlyReps.length === 1 ? '' : 's'} picked` : 'Pick certain reps'}
             </summary>
             <div className="flex flex-wrap gap-1.5 mt-2">
               {sortReps(reps).map(r => (
                 <button key={r.id} type="button" aria-pressed={onlyReps.includes(r.id)} onClick={() => toggleRep(r.id)}
-                  className={`px-2 py-1 rounded-full border text-xs ${onlyReps.includes(r.id) ? 'bg-ns-500 border-ns-300 text-white' : 'border-mortar-700 text-mortar-300 hover:border-mortar-500'}`}>
+                  className={`px-2.5 py-1.5 rounded-lg text-xs ${onlyReps.includes(r.id) ? 'bg-mortar-300 text-mortar-950 font-semibold' : 'bg-mortar-800 text-mortar-300 hover:bg-mortar-700'}`}>
                   {r.name}
                 </button>
               ))}
@@ -198,9 +199,6 @@ export default function LeadPanel({ reps, tasks, result, onResult, selected, onS
         <div className="p-3" aria-live="polite" ref={resultsRef}>
           {error && <p className="text-sm text-red-300">{error}</p>}
           {searching && result && <p className="text-sm text-mortar-300 mb-2">Checking calendars…</p>}
-          {!result && !error && !searching && (
-            <p className="text-sm text-mortar-300">Type the lead's address. You'll get open times from the closest reps, with days off, booked visits and drive time already accounted for.</p>
-          )}
           {result && !searching && (
             <>
               <div role="group" aria-label="When" className="flex flex-wrap gap-1 mb-3">
@@ -208,7 +206,7 @@ export default function LeadPanel({ reps, tasks, result, onResult, selected, onS
                   const n = k === 'any' ? slots.length : slots.filter(s => s.bucket === k).length
                   return (
                     <button key={k} type="button" disabled={!n} aria-pressed={when === k} onClick={() => { setWhen(k); setAll(false) }}
-                      className={`px-2.5 py-1 rounded-full border text-xs disabled:opacity-40 ${when === k ? 'bg-ns-500 border-ns-300 text-white' : 'border-mortar-700 text-mortar-300'}`}>
+                      className={`px-2.5 py-1.5 rounded-lg text-xs font-semibold disabled:opacity-40 ${when === k ? 'bg-mortar-700 text-cream' : 'text-mortar-300 hover:bg-mortar-800'}`}>
                       {label}
                     </button>
                   )
@@ -219,7 +217,7 @@ export default function LeadPanel({ reps, tasks, result, onResult, selected, onS
                   No openings in the next 14 days within range of this address{onlyReps.length ? ' for the reps you picked. Try all reps.' : '. Check that the city is right, or try a shorter visit.'}
                 </p>
               )}
-              <ul className="space-y-1.5">
+              <ul className="space-y-1">
                 {visible.map(s => {
                   const rep = reps.find(r => r.id === s.rep_id)
                   const isSel = selected?.rep_id === s.rep_id && selected?.day === s.day
@@ -229,12 +227,12 @@ export default function LeadPanel({ reps, tasks, result, onResult, selected, onS
                       {isSel && (
                         <div className="px-2.5 pb-2.5 space-y-2">
                           {s.flex_until && <p className="text-xs text-mortar-300">Can start any time from {s.flex_until.from} to {s.flex_until.to}.</p>}
-                          <p className="text-xs text-cream bg-mortar-950 border border-mortar-700 rounded-md p-2 select-all break-words">{words.title}</p>
+                          <p className="text-xs text-cream bg-mortar-950 rounded-md p-2 select-all break-words">{words.title}</p>
                           <div className="flex gap-2">
                             <button type="button" className="btn-primary flex-1" onClick={() => copy(words.title, 'Task title')}>Copy title</button>
                             <button type="button" className="btn flex-1" onClick={() => copy(words.full, 'Details')}>Copy all details</button>
                           </div>
-                          <p className="text-[11px] text-mortar-500">Book it in JobTread. It shows up here within 15 minutes, or right away if you hit Refresh.</p>
+                          <p className="text-[11px] text-mortar-500">Book it in JobTread. It shows here within 15 minutes.</p>
                         </div>
                       )}
                     </Slot>
