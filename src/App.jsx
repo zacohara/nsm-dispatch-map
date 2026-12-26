@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { coversDay, todayISO } from '../shared/dates.js'
+import { addDays, coversDay, todayISO, WINDOW_DAYS } from '../shared/dates.js'
 import { MARKETS, marketKeyFromLabel, marketOf } from '../shared/markets.js'
 import { isOnTask } from '../shared/reps.js'
 import { findAlerts } from '../shared/alerts.js'
 import { triggerSync, useDispatchData } from './lib/data'
 import { fmtLongDate, timeAgo } from './lib/utils'
+import { readView, writeView } from './lib/view'
 import AttentionPanel from './components/AttentionPanel'
+import Icon from './components/Icon'
 import DayStrip from './components/DayStrip'
 import IntroSplash from './components/IntroSplash'
 import LeadPanel from './components/LeadPanel'
@@ -33,20 +35,21 @@ function useClock() {
 export default function App() {
   const now = useClock()
   const today = todayISO(new Date(now))
-  const [pickedDate, setPickedDate] = useState(null)
-  const date = pickedDate && pickedDate >= today ? pickedDate : today
+  const [start] = useState(readView)
+  const [pickedDate, setPickedDate] = useState(start.day || null)
+  const date = /^\d{4}-\d\d-\d\d$/.test(pickedDate || '') && pickedDate >= today && pickedDate < addDays(today, WINDOW_DAYS) ? pickedDate : today
 
   const { reps: allReps, tasks, sync, loading, error, reload } = useDispatchData(today)
-  const [market, setMarket] = useState(() => { const m = recall('nsm-dispatch-view-market', 'all'); return m === 'all' || MARKETS[m] ? m : 'all' })
-  const [layers, setLayers] = useState(() => recall('nsm-dispatch-layers', { calls: false, crew: false }))
-  const [repId, setRepId] = useState(null)
+  const [market, setMarket] = useState(() => { const m = start.market || recall('nsm-dispatch-view-market', 'all'); return m === 'all' || MARKETS[m] ? m : 'all' })
+  const [layers, setLayers] = useState(() => (start.show ? { calls: start.show.includes('calls'), crew: start.show.includes('crew') } : recall('nsm-dispatch-layers', { calls: false, crew: false })))
+  const [repId, setRepId] = useState(start.rep || null)
   const [taskId, setTaskId] = useState(null)
-  const [panel, setPanel] = useState(null) // 'lead' | 'alerts' | null
+  const [panel, setPanel] = useState(['lead', 'alerts'].includes(start.panel) ? start.panel : null)
   const [lead, setLead] = useState(null)
   const [slot, setSlot] = useState(null)
   const [hoverSlot, setHoverSlot] = useState(null)
   const [showReps, setShowReps] = useState(false)
-  const [showTimeline, setShowTimeline] = useState(false)
+  const [showTimeline, setShowTimeline] = useState(start.timeline === '1')
   const [drawer, setDrawer] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [toast, setToast] = useState(null)
@@ -84,6 +87,11 @@ export default function App() {
     }
   }, [marketTasks, tasks, alerts])
   const kinds = (k) => dayTasks.filter(t => t.kind === k).length
+
+  useEffect(() => writeView({
+    day: date === today ? '' : date, market: market === 'all' ? '' : market, rep: repId, panel,
+    show: Object.keys(layers).filter(k => layers[k]).join(','), timeline: showTimeline ? '1' : '',
+  }), [date, today, market, repId, panel, layers, showTimeline])
 
   // ── Actions ─────────────────────────────────────────────
   const goTo = (d) => { setPickedDate(d); setTaskId(null) }
@@ -134,35 +142,35 @@ export default function App() {
 
   const ageMin = sync.last ? (now - Date.parse(sync.last)) / 60000 : Infinity
   const behind = !loading && (ageMin > 45 || sync.failing)
-  const noVisits = !loading && !error && !kinds('visit') && !lead
 
   return (
     <div className="h-[100dvh] flex flex-col bg-mortar-950 overflow-hidden">
       <IntroSplash />
 
       <header className="brick-texture border-b border-mortar-800 px-3 py-2 flex flex-wrap items-center gap-x-3 gap-y-2">
-        <button type="button" onClick={() => setDrawer(true)} className="icon-btn md:hidden" aria-label="Show reps">☰</button>
+        <button type="button" onClick={() => setDrawer(true)} className="icon-btn md:hidden" aria-label="Show reps"><Icon name="menu" /></button>
         <img src="/ns-mark.png" alt="" className="w-9 h-9 object-contain" />
         <h1 className="font-display text-cream text-xl whitespace-nowrap hidden sm:block"><span className="hidden lg:inline">North Shore </span><span className="text-ns-400">Dispatch</span></h1>
-        <button type="button" onClick={openLead} className="btn-primary !px-3" title="Shortcut: /">
-          + Book a lead
+        <button type="button" onClick={openLead} className={`${panel === 'lead' ? 'btn' : 'btn-primary !px-3'} flex items-center gap-1.5`} title="Shortcut: /">
+          <Icon name="plus" size={16} />Book a lead
         </button>
         <div className="flex-1" />
-        <button type="button" onClick={() => setPanel(p => (p === 'alerts' ? null : 'alerts'))} aria-pressed={panel === 'alerts'}
-          className={`btn ${alerts.length ? 'border-amber-500/60 text-amber-300' : ''}`}>
-          {alerts.length ? `${alerts.length} to check` : 'All clear'}
+        <button type="button" onClick={() => setPanel(p => (p === 'alerts' ? null : 'alerts'))} disabled={loading} aria-pressed={panel === 'alerts'}
+          className={`btn ${alerts.length ? '!text-amber-300' : ''}`}>
+          {loading ? 'To check' : `${alerts.length} to check`}
         </button>
         <div className="hidden md:block"><MarketTabs market={market} onChange={changeMarket} counts={marketCounts} /></div>
         <button type="button" onClick={() => setShowReps(true)} className="btn hidden sm:block">Reps</button>
-        <button type="button" onClick={refresh} disabled={syncing} className={`btn hidden md:block ${behind ? 'border-amber-500/60 text-amber-300' : ''}`}
-          title={sync.failing ? `Last try failed: ${sync.failing}` : 'Pull the latest from JobTread'}>
-          {syncing ? 'Refreshing…' : <>Refresh<span className="hidden lg:inline font-normal text-mortar-500"> · {timeAgo(sync.last, now)}</span></>}
+        <span className="hidden xl:block text-xs text-mortar-500 whitespace-nowrap min-w-[112px] text-right">{loading ? '' : `Updated ${timeAgo(sync.last, now)}`}</span>
+        <button type="button" onClick={refresh} disabled={syncing} className={`btn hidden md:block ${behind ? '!text-amber-300' : ''}`}
+          title={`${sync.failing ? `Last try failed: ${sync.failing}. ` : ''}Updated from JobTread ${timeAgo(sync.last, now)}`}>
+          {syncing ? 'Refreshing…' : 'Refresh'}
         </button>
       </header>
       <div className="md:hidden px-3 py-1.5 bg-mortar-900 border-b border-mortar-800 flex gap-2 overflow-x-auto">
         <MarketTabs market={market} onChange={changeMarket} counts={marketCounts} />
         <button type="button" onClick={() => setShowReps(true)} className="btn sm:hidden">Reps</button>
-        <button type="button" onClick={refresh} disabled={syncing} className={`btn ml-auto ${behind ? 'border-amber-500/60 text-amber-300' : ''}`}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
+        <button type="button" onClick={refresh} disabled={syncing} className={`btn ml-auto ${behind ? '!text-amber-300' : ''}`}>{syncing ? 'Refreshing…' : 'Refresh'}</button>
       </div>
 
       {(error || behind) && (
@@ -172,7 +180,7 @@ export default function App() {
         </div>
       )}
 
-      <DayStrip today={today} date={date} onChange={goTo} visitCounts={visitCounts} alertCounts={alertCounts} />
+      <DayStrip today={today} date={date} onChange={goTo} loading={loading} visitCounts={visitCounts} alertCounts={alertCounts} />
 
       <div className="flex-1 flex min-h-0 relative">
         {drawer && <div className="md:hidden fixed inset-0 bg-black/60 z-[1900]" onClick={() => setDrawer(false)} />}
@@ -180,12 +188,12 @@ export default function App() {
           <div className="px-3 py-2 border-b border-mortar-800 flex items-center justify-between">
             <div>
               <div className="text-sm font-bold text-cream">{fmtLongDate(date)}</div>
-              <div className="text-xs text-mortar-300">{loading ? 'Loading…' : `${kinds('visit')} visit${kinds('visit') === 1 ? '' : 's'}`}</div>
+              <div className="text-xs text-mortar-300">{loading ? '\u00a0' : `${kinds('visit')} visit${kinds('visit') === 1 ? '' : 's'}`}</div>
             </div>
-            <button type="button" onClick={() => setDrawer(false)} className="icon-btn md:hidden" aria-label="Close">✕</button>
+            <button type="button" onClick={() => setDrawer(false)} className="icon-btn md:hidden" aria-label="Close"><Icon name="close" /></button>
           </div>
           <div className="flex-1 min-h-0">
-            <RepList
+            <RepList loading={loading}
               reps={reps} inactiveReps={inactiveReps} dayTasks={dayTasks} day={date} alerts={alerts}
               selectedRepId={repId} onSelectRep={selectRep}
               selectedTaskId={taskId} onSelectTask={(id) => { setTaskId(id); setDrawer(false) }}
@@ -203,16 +211,11 @@ export default function App() {
           <div className="absolute bottom-6 left-3 z-[500] flex flex-wrap gap-1.5">
             {[['calls', 'call', 'Follow-ups'], ['crew', 'crew', 'Crew jobs']].map(([key, kind, label]) => kinds(kind) > 0 && (
               <button key={key} type="button" aria-pressed={layers[key]} onClick={() => toggleLayer(key)}
-                className={`px-3 py-1.5 rounded-full border text-xs font-semibold shadow-lg ${layers[key] ? 'bg-ns-500 border-ns-300 text-white' : 'bg-mortar-900/95 border-mortar-700 text-mortar-300 hover:border-mortar-500'}`}>
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold shadow-lg ${layers[key] ? 'bg-mortar-700 text-cream' : 'bg-mortar-900/95 text-mortar-300 hover:bg-mortar-800'}`}>
                 {layers[key] ? 'Hide' : 'Show'} {label.toLowerCase()} ({kinds(kind)})
               </button>
             ))}
           </div>
-          {noVisits && (
-            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] rounded-lg bg-mortar-900/95 border border-mortar-700 px-4 py-2 text-sm text-mortar-300 pointer-events-none whitespace-nowrap">
-              No visits booked{market === 'all' ? '' : ` in ${MARKETS[market].label}`} this day
-            </div>
-          )}
         </main>
 
         {panel && (
@@ -226,8 +229,8 @@ export default function App() {
 
       <div className="hidden sm:block">
         <button type="button" aria-expanded={showTimeline} onClick={() => setShowTimeline(v => !v)}
-          className="w-full px-3 py-1.5 border-t border-mortar-800 bg-mortar-900 text-xs font-semibold text-mortar-300 hover:text-cream text-left">
-          {showTimeline ? '▾ Hide timeline' : '▸ Show timeline'}
+          className="w-full px-3 py-1.5 border-t border-mortar-800 bg-mortar-900 text-xs font-semibold text-mortar-300 hover:text-cream text-left flex items-center gap-1.5">
+          <Icon name="chevron" size={14} className={`transition-transform ${showTimeline ? 'rotate-90' : ''}`} />{showTimeline ? 'Hide timeline' : 'Show timeline'}
         </button>
         {showTimeline && (
           <Timeline reps={reps} dayTasks={dayTasks} day={date} selectedRepId={repId} onSelectRep={selectRep} onSelectTask={setTaskId} slots={lead?.suggestions || []} />

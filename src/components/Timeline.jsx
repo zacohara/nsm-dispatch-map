@@ -49,7 +49,7 @@ export default function Timeline({ reps, dayTasks, day, selectedRepId, onSelectR
                 const right = start == null ? 6 : pct(start + (Number(t.duration_hrs) || 1) * 60)
                 const label = t.kind === 'hold' ? t.task_description : t.job_name
                 return (
-                  <button key={t.id} type="button" disabled={t.kind === 'hold'} onClick={() => onSelectTask(t.id)} title={`${label} · ${fmtRange(t)}`}
+                  <button key={t.id} type="button" disabled={t.kind === 'hold'} onClick={() => onSelectTask(t.id)} title={`${label}, ${fmtRange(t)}`}
                     className={`absolute inset-y-1 rounded px-1.5 text-[11px] text-left truncate ${t.kind === 'hold' ? 'hold-stripes border border-amber-500/40 text-amber-200' : 'text-white font-semibold'}`}
                     style={{ left: `${left}%`, width: `${Math.max(1.5, right - left)}%`, background: t.kind === 'hold' ? undefined : rep.color, opacity: start == null ? 0.7 : 1 }}>
                     {start == null ? '?' : label}

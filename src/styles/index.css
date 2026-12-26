@@ -103,14 +103,7 @@ html, body, #root {
   opacity: 0.22;
   filter: saturate(0.3);
 }
-.dispatch-pin.orphan {
-  background: #6d675d !important;
-  animation: pulse-orphan 2s infinite;
-}
-@keyframes pulse-orphan {
-  0%, 100% { box-shadow: 0 3px 10px rgba(0,0,0,0.55), 0 0 0 0 rgba(74,157,207,0.6); }
-  50%      { box-shadow: 0 3px 10px rgba(0,0,0,0.55), 0 0 0 10px rgba(74,157,207,0); }
-}
+.dispatch-pin.orphan { background: #6d675d !important; }
 
 /* ── NUMBERED ROUTE PINS (rep selected) ─────────────────── */
 .route-pin {
@@ -134,8 +127,7 @@ html, body, #root {
   line-height: 1;
 }
 .route-pin.highlighted {
-  animation: pin-pop 0.35s cubic-bezier(.34,1.56,.64,1) both,
-             pin-glow 1.6s ease-in-out infinite;
+  outline: 3px solid var(--cream);
 }
 .route-pin.highlighted span { font-size: 18px; }
 @keyframes pin-pop {
@@ -143,105 +135,20 @@ html, body, #root {
   60%  { transform: scale(1.15); opacity: 1; }
   100% { transform: scale(1); opacity: 1; }
 }
-@keyframes pin-glow {
-  0%, 100% { box-shadow: 0 4px 14px rgba(0,0,0,0.7), 0 0 0 0 rgba(74,157,207,0.75); }
-  50%      { box-shadow: 0 4px 14px rgba(0,0,0,0.7), 0 0 0 16px rgba(74,157,207,0); }
-}
-
 /* ── FLOWING-DOT ROUTE LINE ─────────────────────────────── */
 /* Base path is a faint solid line (rendered behind); overlay is dashed and animates. */
 .route-line-flow {
   stroke-dasharray: 2 14;
   animation: flow-dots 2s linear infinite;
-  filter: drop-shadow(0 0 4px currentColor);
 }
 @keyframes flow-dots {
   to { stroke-dashoffset: -32; }
 }
 
-/* ── FIT-SEARCH PIN ─────────────────────────────────────── 
-   The lead being fit. This is the protagonist of the screen — should
-   read as "this is the address you searched" instantly. Larger than
-   any other pin, branded ice-blue, dramatic outer pulse so the eye
-   goes here first. */
-.fit-pin {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--ns-400);
-  border: 4px solid var(--cream);
-  box-shadow:
-    0 4px 20px rgba(0,0,0,0.8),
-    0 0 0 3px rgba(74,157,207,0.3);
-  animation: pulse-fit 1.8s infinite;
-  position: relative;
-  z-index: 1;
-}
-.fit-pin::before {
-  /* Inner dot */
-  content: '';
-  position: absolute;
-  top: 50%; left: 50%;
-  transform: translate(-50%, -50%);
-  width: 10px; height: 10px;
-  border-radius: 50%;
-  background: var(--cream);
-  box-shadow: 0 0 6px rgba(255,255,255,0.5);
-}
-@keyframes pulse-fit {
-  0%, 100% {
-    box-shadow:
-      0 4px 20px rgba(0,0,0,0.8),
-      0 0 0 3px rgba(74,157,207,0.3),
-      0 0 0 0 rgba(74,157,207,0.6);
-  }
-  50% {
-    box-shadow:
-      0 4px 20px rgba(0,0,0,0.8),
-      0 0 0 3px rgba(74,157,207,0.3),
-      0 0 0 24px rgba(74,157,207,0);
-  }
-}
-
-/* Permanent tooltip floating above the lead pin. Shows the address as
-   the protagonist of the screen — no clicking required to know what's
-   being fit. Overrides Leaflet's default tooltip styling to match the
-   dispatch palette. */
-.leaflet-tooltip.lead-callout {
-  background: linear-gradient(180deg, var(--ns-500), var(--ns-600));
-  border: 1px solid var(--ns-300);
-  color: var(--cream);
-  font-family: 'Barlow Condensed', system-ui, sans-serif;
-  font-weight: 600;
-  padding: 6px 12px;
-  border-radius: 6px;
-  box-shadow: 0 6px 18px rgba(0,0,0,0.55), 0 0 0 1px rgba(0,0,0,0.3);
-  white-space: nowrap;
-  pointer-events: none;
-}
-.leaflet-tooltip.lead-callout::before {
-  /* Pointer arrow at the bottom — connects callout to pin */
-  border-top-color: var(--ns-500);
-}
-.leaflet-tooltip.lead-callout .lead-callout-eyebrow {
-  display: block;
-  font-size: 9px;
-  letter-spacing: 0.18em;
-  color: rgba(255,255,255,0.7);
-  font-weight: 700;
-  line-height: 1;
-  margin-bottom: 3px;
-  text-transform: uppercase;
-}
-.leaflet-tooltip.lead-callout .lead-callout-address {
-  display: block;
-  font-size: 12px;
-  letter-spacing: 0.01em;
-  line-height: 1.2;
-  max-width: 300px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
+/* ── LEAD PIN: the address being booked ─────────────────── */
+.fit-pin { width: 36px; height: 36px; border-radius: 50%; background: var(--cream); border: 9px solid var(--ns-500); box-shadow: 0 0 0 3px var(--cream), 0 4px 14px rgba(0,0,0,.6); }
+.leaflet-tooltip.lead-callout { background: var(--cream); border: 0; color: var(--mortar-950); font-size: 13px; font-weight: 600; padding: 6px 10px; border-radius: 6px; box-shadow: 0 4px 14px rgba(0,0,0,.5); white-space: nowrap; pointer-events: none; }
+.leaflet-tooltip.lead-callout::before { border-top-color: var(--cream); }
 
 /* ── HOME PINS ──────────────────────────────────────────── */
 .home-pin {
@@ -302,153 +209,19 @@ html, body, #root {
 .home-pin span {
   font-size: 14px;
   transform: rotate(4deg);
-  filter: grayscale(0.15);
+  color: #fff;
+  display: grid;
   line-height: 1;
 }
-/* Rank badge on home pin for fit mode — top-left corner */
-.home-pin .home-rank {
-  position: absolute;
-  top: -7px;
-  left: -7px;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: var(--ns-400);
-  color: white;
-  font-family: 'Barlow Condensed', sans-serif;
-  font-weight: 800;
-  font-size: 12px;
-  line-height: 18px;
-  text-align: center;
-  border: 2px solid var(--mortar-950);
-  transform: rotate(4deg);
-  box-shadow: 0 2px 4px rgba(0,0,0,0.5);
-}
-
-/* NEW-slot pin — used during fit preview */
-.route-pin.new-slot {
-  border: 3px solid var(--cream);
-  animation: pin-pop 0.3s cubic-bezier(.34,1.56,.64,1) both,
-             new-slot-pulse 1.4s ease-in-out infinite;
-}
-.route-pin.new-slot span {
-  color: white;
-  font-family: 'Barlow Condensed', sans-serif;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-}
-@keyframes new-slot-pulse {
-  0%, 100% { box-shadow: 0 4px 14px rgba(0,0,0,0.7), 0 0 0 0 rgba(74,157,207,0.8); }
-  50%      { box-shadow: 0 4px 14px rgba(0,0,0,0.7), 0 0 0 14px rgba(74,157,207,0); }
-}
-
-/* ── SUGGEST BUTTON PULSE ──────────────────────────────── */
-@keyframes pulse-suggest {
-  0%, 100% { box-shadow: 0 6px 18px rgba(74,157,207,0.45), 0 0 0 0 rgba(74,157,207,0.4); }
-  50%      { box-shadow: 0 6px 22px rgba(74,157,207,0.55), 0 0 0 10px rgba(74,157,207,0); }
-}
-
-/* ── AUTOCOMPLETE DROPDOWN ──────────────────────────────── */
-.autocomplete-dropdown {
-  position: absolute;
-  bottom: 100%;
-  left: 0;
-  right: 0;
-  background: var(--mortar-900);
-  border: 1px solid var(--mortar-800);
-  border-bottom: none;
-  box-shadow: 0 -8px 24px rgba(0,0,0,0.5);
-  max-height: 260px;
-  overflow-y: auto;
-  z-index: 40;
-}
-.autocomplete-item {
-  padding: 10px 14px;
-  cursor: pointer;
-  border-bottom: 1px solid rgba(44,42,38,0.5);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  transition: background 0.12s;
-}
-.autocomplete-item:hover,
-.autocomplete-item.active {
-  background: var(--mortar-800);
-}
-.autocomplete-item.active {
-  border-left: 2px solid var(--ns-400);
-  padding-left: 12px;
-}
-.autocomplete-item .ac-main {
-  color: var(--mortar-300);
-  font-size: 12px;
-  font-weight: 600;
-}
-.autocomplete-item .ac-secondary {
-  color: var(--mortar-500);
-  font-size: 10px;
-}
-.autocomplete-attribution {
-  padding: 4px 12px;
-  font-size: 9px;
-  color: var(--mortar-500);
-  text-align: right;
-  font-style: italic;
-  background: var(--mortar-950);
-  border-top: 1px solid var(--mortar-800);
-}
-
 /* ── Scrollbar ──────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: var(--mortar-950); }
 ::-webkit-scrollbar-thumb { background: var(--mortar-800); border-radius: 4px; }
 ::-webkit-scrollbar-thumb:hover { background: var(--mortar-500); }
 
-/* ── Drag affordance ────────────────────────────────────── */
-.task-card {
-  cursor: grab;
-  transition: transform 0.12s, background 0.12s, border-color 0.12s;
-}
-.task-card:active { cursor: grabbing; }
-.task-card.dragging { opacity: 0.4; }
-.crew-dropzone.drop-target {
-  outline: 2px dashed var(--ns-400);
-  outline-offset: -4px;
-}
-
-/* ── NS brand seams ─────────────────────────────────────── */
-.brand-seam {
-  background-image: linear-gradient(to right,
-    transparent 0%,
-    rgba(74,157,207,0.45) 20%,
-    rgba(74,157,207,0.85) 50%,
-    rgba(74,157,207,0.45) 80%,
-    transparent 100%);
-  height: 2px;
-}
-
-.since-stamp {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-family: 'Barlow Condensed', sans-serif;
-  font-weight: 700;
-  font-size: 9px;
-  letter-spacing: 0.28em;
-  text-transform: uppercase;
-  color: var(--mortar-500);
-}
-.since-stamp .bar {
-  display: inline-block;
-  height: 1px;
-  width: 14px;
-  background: var(--mortar-500);
-}
-
 /* ── Shared controls ────────────────────────────────────── */
 @layer components {
-  .btn { @apply px-3 py-1.5 rounded-lg border border-mortar-700 bg-mortar-900 text-xs font-semibold text-mortar-300 whitespace-nowrap hover:border-mortar-500 hover:text-cream disabled:opacity-50; }
+  .btn { @apply px-3 py-2 rounded-lg bg-mortar-800 text-xs font-semibold text-mortar-300 whitespace-nowrap hover:bg-mortar-700 hover:text-cream disabled:opacity-50; }
   .btn-primary { @apply px-4 py-2 rounded-lg bg-ns-500 text-white text-sm font-bold whitespace-nowrap hover:bg-ns-400 disabled:bg-mortar-800 disabled:text-mortar-500; }
   .icon-btn { @apply w-9 h-9 grid place-items-center rounded-lg text-mortar-300 hover:bg-mortar-800 hover:text-cream flex-shrink-0; }
   .field { @apply rounded-lg border border-mortar-700 bg-mortar-950 px-2.5 py-2 text-sm text-cream placeholder:text-mortar-500; }

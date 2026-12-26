@@ -5,6 +5,7 @@ import { MARKETS } from '../../shared/markets.js'
 import { routeStops, routeTotals } from '../lib/recommender'
 import { fmtRange, fmtTime, initials, jobUrl, typeLabel } from '../lib/utils'
 import { MAPBOX_TOKEN } from '../lib/mapbox'
+import Icon, { HOME_SVG } from './Icon'
 import RepAvatar from './RepAvatar'
 
 // Default frame: Chicago through Milwaukee, where most of the work is.
@@ -31,7 +32,7 @@ const stopIcon = (color, label, big) => {
   const size = big ? 42 : 34
   return divIcon(`<div class="route-pin${big ? ' highlighted' : ''}" style="background:${color};width:${size}px;height:${size}px"><span>${label}</span></div>`, size)
 }
-const homeIcon = (color, idle) => divIcon(`<div class="home-pin compact active${idle ? ' idle' : ''}" style="background:${idle ? '#4a5263' : color}"><span>🏠</span></div>`, 22)
+const homeIcon = (color, idle) => divIcon(`<div class="home-pin compact active${idle ? ' idle' : ''}" style="background:${idle ? '#4a5263' : color}"><span>${HOME_SVG}</span></div>`, 22)
 const leadIcon = divIcon('<div class="fit-pin"></div>', 36)
 
 // Moves the map only when `view` changes identity, never because data refreshed
@@ -65,7 +66,7 @@ function TaskPopup({ task, rep, stop }) {
     <Popup autoPanPadding={[30, 50]}>
       <div className="w-60 space-y-1.5">
         <div className="text-[11px] text-mortar-500">
-          {[stop, typeLabel(task.task_category), task.job_status].filter(Boolean).join(' · ')}
+          {[stop, typeLabel(task.task_category), task.job_status].filter(Boolean).join(', ')}
         </div>
         <div className="text-sm font-bold text-cream leading-tight">{task.job_name}</div>
         {task.task_description && task.task_description !== task.job_name && <div className="text-xs text-mortar-300">{task.task_description}</div>}
@@ -78,7 +79,7 @@ function TaskPopup({ task, rep, stop }) {
           </div>
         </div>
         {task.lead_score && <div className="text-xs">{task.lead_score}</div>}
-        {url && <a className="link block pt-1 text-xs" href={url} target="_blank" rel="noopener noreferrer">Open in JobTread ↗</a>}
+        {url && <a className="link inline-flex items-center gap-1 pt-1 text-xs" href={url} target="_blank" rel="noopener noreferrer">Open in JobTread<Icon name="open" size={13} /></a>}
       </div>
     </Popup>
   )
@@ -143,8 +144,7 @@ export default function MapView({ reps, allReps, dayTasks, day, market, layers, 
   return (
     <div className="h-full w-full relative">
       {(mode === 'route' || mode === 'preview') && (
-        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] max-w-[80%] pointer-events-none rounded-lg border-2 bg-mortar-900/95 shadow-xl px-3 py-2 flex items-center gap-2.5 text-xs text-mortar-300"
-          style={{ borderColor: (previewRep || routeRep).color }}>
+        <div className="absolute top-3 left-1/2 -translate-x-1/2 z-[500] max-w-[80%] pointer-events-none rounded-lg bg-mortar-900/95 shadow-xl px-3 py-2 flex items-center gap-2.5 text-xs text-mortar-300">
           <RepAvatar rep={previewRep || routeRep} size={24} />
           <span className="font-bold text-cream whitespace-nowrap">{(previewRep || routeRep).name}</span>
           <span>
